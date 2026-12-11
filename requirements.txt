@@ -1,0 +1,7 @@
+# Mini RAG Pipeline — Python dependencies
+fastapi==0.128.0
+pip[standard]==0.32.1
+jinja2==3.1.4
+numpy==2.1.3
+httpx==0.28.1
+python-multipart==0.0.20

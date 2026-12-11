@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini RAG Pipeline — Document Q&amp;A with Citations</title>
+<style>
+:root {
+  --bg: #0a0a0b;
+  --panel: #121214;
+  --panel-2: #1c1c20;
+  --border: #26262c;
+  --border-2: #3a3a42;
+  --text: #e5e7eb;
+  --muted: #9ca3af;
+  --muted-2: #6b7280;
+  --accent: #6366f1;
+  --accent-soft: #818cf8;
+  --accent-deep: #4f46e5;
+  --ok: #22c55e;
+  --warn: #f59e0b;
+  --bad: #ef4444;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-size: 14px;
+  line-height: 1.5;
+}
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2a2a30; border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: #3a3a42; }
+
+.container { max-width: 1400px; margin: 0 auto; padding: 24px 16px; }
+@media (min-width: 1024px) { .container { padding: 24px 32px; } }
+
+/* Header */
+header.app-header {
+  display: flex; flex-direction: column; gap: 12px;
+  border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 24px;
+}
+@media (min-width: 640px) { header.app-header { flex-direction: row; align-items: flex-end; justify-content: space-between; } }
+.brand-eyebrow { display: flex; align-items: center; gap: 8px; color: var(--accent-soft); }
+.brand-eyebrow span { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+h1.title { margin: 4px 0 0; font-size: 26px; font-weight: 600; letter-spacing: -0.02em; color: #fff; }
+@media (min-width: 640px) { h1.title { font-size: 30px; } }
+.subtitle { margin: 4px 0 0; max-width: 640px; color: var(--muted); font-size: 13px; }
+.stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center; }
+.stat-pill { border: 1px solid var(--border); background: rgba(18,18,20,0.6); border-radius: 10px; padding: 6px 12px; }
+.stat-pill .v { font-size: 18px; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
+.stat-pill .l { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted-2); }
+
+/* Layout grid */
+.main-grid { display: grid; grid-template-columns: 1fr; gap: 20px; }
+@media (min-width: 1024px) { .main-grid { grid-template-columns: 360px 1fr; } }
+
+/* Card */
+.card {
+  border: 1px solid var(--border); background: rgba(18,18,20,0.6);
+  border-radius: 12px; padding: 16px;
+}
+.card + .card { margin-top: 16px; }
+.card-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.card-title h2 { margin: 0; font-size: 14px; font-weight: 600; color: #e5e7eb; display: flex; align-items: center; gap: 8px; }
+.card-title h2 svg { color: var(--accent-soft); }
+.count-badge { background: var(--border); color: var(--muted); border-radius: 999px; padding: 1px 8px; font-size: 10px; font-weight: 500; }
+.btn-link { background: none; border: none; color: var(--muted-2); cursor: pointer; font-size: 11px; padding: 2px 4px; }
+.btn-link:hover { color: #ef4444; }
+.btn-link.accent { color: var(--accent-soft); }
+.btn-link.accent:hover { color: #fff; }
+
+/* Upload drop zone */
+.dropzone {
+  border: 2px dashed var(--border-2); border-radius: 10px; padding: 16px; text-align: center;
+  cursor: pointer; transition: border-color 0.15s, background 0.15s;
+}
+.dropzone:hover { border-color: var(--muted-2); }
+.dropzone.drag { border-color: var(--accent); background: rgba(99,102,241,0.08); }
+.dropzone svg { color: var(--muted-2); margin: 0 auto; }
+.dropzone p { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.dropzone code { background: var(--panel-2); padding: 1px 5px; border-radius: 3px; font-size: 11px; }
+
+.divider-or { display: flex; align-items: center; gap: 8px; margin: 12px 0; color: var(--muted-2); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; }
+.divider-or::before, .divider-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+input[type="text"], input[type="number"], textarea {
+  width: 100%; background: #0a0a0b; border: 1px solid var(--border-2); color: var(--text);
+  border-radius: 6px; padding: 6px 10px; font-size: 13px; font-family: inherit;
+}
+input[type="text"]:focus, input[type="number"]:focus, textarea:focus { outline: none; border-color: var(--accent); }
+textarea { resize: vertical; }
+.field + .field { margin-top: 8px; }
+
+.btn {
+  border: none; cursor: pointer; border-radius: 6px; padding: 8px 14px; font-size: 13px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 6px; font-family: inherit;
+}
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-deep); }
+.btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-secondary { background: rgba(99,102,241,0.1); color: var(--accent-soft); border: 1px solid rgba(99,102,241,0.4); }
+.btn-secondary:hover { background: rgba(99,102,241,0.2); }
+.btn-block { width: 100%; justify-content: center; }
+.btn-sm { padding: 4px 10px; font-size: 11px; }
+
+/* Doc list */
+.doc-list { list-style: none; margin: 0; padding: 0; }
+.doc-item { border: 1px solid var(--border); background: rgba(10,10,11,0.6); border-radius: 8px; padding: 10px; }
+.doc-item + .doc-item { margin-top: 8px; }
+.doc-item .row { display: flex; justify-content: space-between; gap: 8px; }
+.doc-item .name { font-size: 12px; font-weight: 500; color: #e5e7eb; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.doc-item .preview { margin-top: 2px; font-size: 11px; color: var(--muted-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.doc-item .meta { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; font-size: 10px; color: var(--muted-2); }
+.doc-item .meta span { background: var(--panel-2); padding: 1px 6px; border-radius: 3px; }
+.doc-item .meta .time { margin-left: auto; }
+.delete-btn { background: none; border: none; color: var(--muted-2); cursor: pointer; padding: 2px; border-radius: 4px; opacity: 0; transition: opacity 0.15s, color 0.15s, background 0.15s; flex-shrink: 0; }
+.doc-item:hover .delete-btn { opacity: 1; }
+.delete-btn:hover { color: #ef4444; background: rgba(239,68,68,0.1); }
+
+.empty-state { border: 1px dashed var(--border-2); border-radius: 8px; padding: 24px 16px; text-align: center; }
+.empty-state svg { color: #3a3a42; margin: 0 auto; }
+.empty-state p { margin: 8px 0 0; font-size: 12px; color: var(--muted-2); }
+.empty-state a { color: var(--accent-soft); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+
+/* Pipeline */
+.pipeline { position: relative; padding-left: 36px; }
+.pipeline::before { content: ""; position: absolute; left: 14px; top: 8px; bottom: 8px; width: 2px; background: linear-gradient(180deg, var(--border-2), var(--border)); }
+.pipe-step { position: relative; padding-bottom: 12px; }
+.pipe-step:last-child { padding-bottom: 0; }
+.pipe-dot {
+  position: absolute; left: -22px; top: 2px; width: 28px; height: 28px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; border: 1px solid var(--border-2);
+  background: var(--panel); color: var(--muted-2);
+}
+.pipe-step.active .pipe-dot { border-color: currentColor; background: rgba(255,255,255,0.04); }
+.pipe-label { font-size: 13px; font-weight: 500; color: var(--muted); }
+.pipe-step.active .pipe-label { color: #fff; }
+.pipe-sub { font-size: 11px; color: var(--muted-2); margin-top: 1px; }
+.pipe-sub .extra { color: #4b5563; }
+.pipe-ms { font-family: ui-monospace, monospace; font-size: 10px; color: var(--muted-2); }
+.pipe-total { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; font-size: 11px; color: var(--muted-2); }
+.pipe-total b { font-family: ui-monospace, monospace; color: var(--text); font-weight: 500; }
+
+/* Query bar */
+.query-form .row { display: flex; flex-direction: column; gap: 12px; }
+@media (min-width: 640px) { .query-form .row { flex-direction: row; align-items: flex-end; } }
+.query-form .field { flex: 1; }
+.query-form label { display: block; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted-2); margin-bottom: 4px; }
+.query-controls { display: flex; align-items: center; gap: 12px; }
+.query-controls .topk-wrap { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.query-controls .topk-wrap input { width: 56px; text-align: center; padding: 6px 4px; }
+.suggestions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.suggestion-chip {
+  background: #0a0a0b; border: 1px solid var(--border-2); color: var(--muted); border-radius: 999px;
+  padding: 4px 10px; font-size: 11px; cursor: pointer; transition: border-color 0.15s, color 0.15s;
+}
+.suggestion-chip:hover { border-color: rgba(99,102,241,0.5); color: var(--accent-soft); }
+.suggestion-chip:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Error */
+.err-box { margin-top: 12px; border: 1px solid rgba(239,68,68,0.4); background: rgba(127,29,29,0.2); border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #fca5a5; }
+
+/* Answer + sources */
+.result-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+@media (min-width: 1280px) { .result-grid { grid-template-columns: 1.4fr 1fr; } }
+.result-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 12px; }
+.result-head .label { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.result-head .label svg { color: var(--accent-soft); }
+.cite-badge { background: rgba(99,102,241,0.15); color: var(--accent-soft); border-radius: 999px; padding: 1px 8px; font-size: 10px; font-weight: 500; }
+.result-meta { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; font-size: 10px; color: var(--muted-2); display: flex; gap: 8px; flex-wrap: wrap; }
+.result-meta code { font-family: ui-monospace, monospace; color: var(--muted); }
+
+/* Answer prose */
+.prose-answer { font-size: 14px; color: #e5e7eb; }
+.prose-answer p { margin: 0 0 10px; line-height: 1.6; }
+.prose-answer p:last-child { margin-bottom: 0; }
+.prose-answer ul, .prose-answer ol { margin: 0 0 10px; padding-left: 20px; }
+.prose-answer li { margin: 2px 0; line-height: 1.55; }
+.prose-answer code { font-family: ui-monospace, monospace; background: var(--panel-2); border: 1px solid var(--border); padding: 1px 5px; border-radius: 3px; font-size: 12px; }
+.prose-answer strong { color: #f3f4f6; font-weight: 600; }
+.prose-answer h2, .prose-answer h3 { font-weight: 600; margin: 8px 0 4px; color: #f3f4f6; }
+
+/* Citation chip */
+.cite-chip {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px;
+  font-size: 10px; font-weight: 700; background: #312e81; color: #c7d2fe;
+  border: 1px solid var(--accent-deep); margin: 0 1px; vertical-align: super; line-height: 1;
+  cursor: pointer; transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.cite-chip:hover { background: var(--accent-deep); color: #fff; }
+.cite-chip.active { background: var(--accent); color: #fff; box-shadow: 0 0 0 2px rgba(99,102,241,0.35); }
+
+/* Source card */
+.source-card { border: 1px solid var(--border); background: rgba(10,10,11,0.6); border-radius: 8px; transition: border-color 0.15s, background 0.15s; }
+.source-card + .source-card { margin-top: 8px; }
+.source-card:hover { border-color: var(--muted-2); }
+.source-card.cited { border-color: rgba(99,102,241,0.6); background: rgba(99,102,241,0.05); }
+.source-card.highlighted { box-shadow: 0 0 0 2px rgba(99,102,241,0.5); }
+.source-btn { display: flex; width: 100%; align-items: flex-start; gap: 10px; padding: 10px 12px; background: none; border: none; cursor: pointer; text-align: left; color: inherit; font-family: inherit; }
+.source-num { flex-shrink: 0; width: 20px; height: 20px; border-radius: 5px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; background: var(--border); color: var(--muted); margin-top: 1px; }
+.source-card.cited .source-num { background: var(--accent); color: #fff; }
+.source-body { flex: 1; min-width: 0; }
+.source-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.source-name { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: #e5e7eb; overflow: hidden; }
+.source-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-name .chunk-num { flex-shrink: 0; font-size: 10px; color: var(--muted-2); }
+.source-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.score-bar { width: 56px; height: 6px; background: var(--border); border-radius: 999px; overflow: hidden; }
+.score-bar > div { height: 100%; border-radius: 999px; }
+.score-text { font-family: ui-monospace, monospace; font-size: 10px; color: var(--muted-2); font-variant-numeric: tabular-nums; }
+.chev { color: var(--muted-2); transition: transform 0.15s; }
+.source-card.open .chev { transform: rotate(180deg); }
+.source-text { margin-top: 6px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.source-text.clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.source-detail { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 8px; font-size: 10px; color: var(--muted-2); display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.source-detail .mono { font-family: ui-monospace, monospace; }
+.source-detail .copy-btn { margin-left: auto; background: none; border: none; color: var(--muted-2); cursor: pointer; font-size: 10px; padding: 2px 6px; border-radius: 4px; display: flex; align-items: center; gap: 4px; }
+.source-detail .copy-btn:hover { background: var(--border); color: var(--text); }
+
+footer.app-footer { margin-top: 32px; border-top: 1px solid var(--border); padding-top: 12px; font-size: 11px; color: var(--muted-2); }
+.copy-ans { background: none; border: none; color: var(--muted-2); cursor: pointer; font-size: 11px; padding: 2px 4px; }
+.copy-ans:hover { color: var(--text); }
+
+.spin { display: inline-block; width: 12px; height: 12px; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.pulse-dot { display: inline-block; width: 4px; height: 4px; border-radius: 50%; background: var(--muted); animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 0%,100% { opacity: 0.3; } 50% { opacity: 1; } }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Header -->
+  <header class="app-header">
+    <div>
+      <div class="brand-eyebrow">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M5 12H1M23 12h-4M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>mini RAG pipeline · python</span>
+      </div>
+      <h1 class="title">Document Q&amp;A with grounded citations</h1>
+      <p class="subtitle">A from-scratch Retrieval-Augmented Generation system in Python. Documents are chunked, embedded with TF-IDF + hashing, retrieved by cosine similarity, and answered by an LLM that cites its sources inline.</p>
+    </div>
+    <div class="stats-row" id="statsRow">
+      <div class="stat-pill"><div class="v" id="statDocs">0</div><div class="l">documents</div></div>
+      <div class="stat-pill"><div class="v" id="statChunks">0</div><div class="l">chunks</div></div>
+      <div class="stat-pill"><div class="v" id="statVocab">0</div><div class="l">vocab</div></div>
+    </div>
+  </header>
+
+  <div class="main-grid">
+
+    <!-- Left column -->
+    <section>
+      <!-- Upload card -->
+      <div class="card">
+        <div class="card-title">
+          <h2>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>
+            Add a document
+          </h2>
+          <button class="btn btn-secondary btn-sm" id="loadSamplesBtn">Load samples</button>
+        </div>
+
+        <div class="dropzone" id="dropzone">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>
+          <p>Drop a <code>.txt</code> / <code>.md</code> file, or click to browse</p>
+          <input type="file" id="fileInput" accept=".txt,.md,.markdown,text/*" style="display:none">
+        </div>
+
+        <div class="divider-or">or paste text</div>
+
+        <div class="field">
+          <input type="text" id="pasteName" placeholder="Document title (optional)">
+        </div>
+        <div class="field">
+          <textarea id="pasteText" rows="4" placeholder="Paste raw text here. Will be chunked and embedded on upload."></textarea>
+        </div>
+        <div class="field">
+          <button class="btn btn-primary btn-block" id="uploadBtn">Chunk + embed</button>
+        </div>
+        <div id="uploadErr"></div>
+      </div>
+
+      <!-- Document list -->
+      <div class="card">
+        <div class="card-title">
+          <h2>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M5 3h9l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M9 13h6M9 17h4"/></svg>
+            Library
+            <span class="count-badge" id="docCount">0</span>
+          </h2>
+          <button class="btn-link" id="clearAllBtn">Clear all</button>
+        </div>
+        <div id="docListBody"></div>
+      </div>
+
+      <!-- Pipeline -->
+      <div class="card">
+        <div class="card-title"><h2>Pipeline</h2></div>
+        <div id="pipelineMount"></div>
+      </div>
+    </section>
+
+    <!-- Right column -->
+    <section>
+      <!-- Query bar -->
+      <form class="card query-form" id="queryForm">
+        <div class="row">
+          <div class="field">
+            <label for="questionInput">Ask a question over your documents</label>
+            <input type="text" id="questionInput" placeholder="e.g. What are the four stages of a RAG pipeline?">
+          </div>
+          <div class="query-controls">
+            <div class="topk-wrap">
+              <span>top-k</span>
+              <input type="number" id="topKInput" min="1" max="10" value="5">
+            </div>
+            <button type="submit" class="btn btn-primary" id="askBtn">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 16-8-6 16-2-7-8-1z"/></svg>
+              <span id="askBtnText">Ask</span>
+            </button>
+          </div>
+        </div>
+        <div class="suggestions" id="suggestions"></div>
+        <div id="queryErr"></div>
+      </form>
+
+      <!-- Result -->
+      <div id="resultMount"></div>
+    </section>
+  </div>
+
+  <footer class="app-footer">
+    Mini RAG pipeline · Python / FastAPI · chunking + TF-IDF embeddings + cosine retrieval + grounded LLM generation. All data lives in-process for this demo.
+  </footer>
+</div>
+
+<script>
+// ---------------- State ----------------
+let docs = [];
+let stats = null;
+let lastResult = null;
+let running = false;
+let activeSource = null;
+let hoverCite = null;
+
+const SAMPLE_QUESTIONS = [
+  "What are the four stages of a RAG pipeline?",
+  "Why does chunking need overlap?",
+  "How does the hashing trick produce an embedding without a vocabulary?",
+  "What does a low similarity score signal about an answer?",
+  "When should a RAG system refuse to answer?",
+];
+
+// ---------------- Helpers ----------------
+const $ = (sel) => document.querySelector(sel);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const escapeHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function scoreColor(s) { return s >= 0.5 ? "#22c55e" : s >= 0.3 ? "#f59e0b" : "#ef4444"; }
+
+// SVG icons (re-used)
+const ICONS = {
+  upload: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>',
+  doc: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M5 3h9l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M9 13h6M9 17h4"/></svg>',
+  trash: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M5 6v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6"/><path d="M10 11v6M14 11v6"/></svg>',
+  sparkles: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4M12 17v4M5 12H1M23 12h-4M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/><circle cx="12" cy="12" r="3"/></svg>',
+  quote: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a3 3 0 0 0-3 3v3h4v-4H5a1 1 0 0 1 1-1V9zM18 9a3 3 0 0 0-3 3v3h4v-4h-2a1 1 0 0 1 1-1V9z"/></svg>',
+  chev: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  layers: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>',
+  vector: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6H4zM14 14h6v6h-6z"/><path d="M10 7h4a3 3 0 0 1 3 3v4"/></svg>',
+  search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  brain: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 2.5 3 3 0 0 0 1 2.4 3 3 0 0 0 1 4.1A3 3 0 0 0 9 20a3 3 0 0 0 3-3V4a3 3 0 0 0-3 0z"/><path d="M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 2.5 3 3 0 0 1-1 2.4 3 3 0 0 1-1 4.1A3 3 0 0 1 15 20a3 3 0 0 1-3-3"/></svg>',
+  copy: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
+  check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>',
+};
+
+// ---------------- Data fetching ----------------
+async function refreshDocs() {
+  try {
+    const [dr, sr] = await Promise.all([fetch("/api/documents"), fetch("/api/stats")]);
+    const dj = await dr.json();
+    const sj = await sr.json();
+    docs = dj.documents || [];
+    stats = sj.stats || null;
+    renderDocs();
+    renderStats();
+    renderPipeline();
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function renderStats() {
+  if (!stats) return;
+  $("#statDocs").textContent = stats.docCount;
+  $("#statChunks").textContent = stats.totalChunks;
+  $("#statVocab").textContent = stats.vocabSize;
+}
+
+function renderDocs() {
+  $("#docCount").textContent = docs.length;
+  const body = $("#docListBody");
+  body.innerHTML = "";
+  if (docs.length === 0) {
+    body.appendChild(el("div", "empty-state",
+      ICONS.layers +
+      '<p>No documents yet. Upload one above or <a id="emptyLoadSamples">load the sample corpus</a>.</p>'
+    ));
+    const a = body.querySelector("#emptyLoadSamples");
+    if (a) a.onclick = loadSamples;
+    return;
+  }
+  const ul = el("ul", "doc-list");
+  for (const d of docs) {
+    const li = el("li", "doc-item");
+    li.innerHTML = `
+      <div class="row">
+        <div style="min-width:0;flex:1">
+          <div class="name">${escapeHtml(d.name)}</div>
+          <div class="preview">${escapeHtml(d.preview)}</div>
+        </div>
+        <button class="delete-btn" data-id="${d.id}" title="Delete">${ICONS.trash}</button>
+      </div>
+      <div class="meta">
+        <span>${d.chunks} chunks</span>
+        <span>~${d.totalTokens} tok</span>
+        <span>${d.charCount} chars</span>
+        <span class="time">${fmtTime(d.createdAt)}</span>
+      </div>`;
+    li.querySelector(".delete-btn").onclick = () => deleteDoc(d.id);
+    ul.appendChild(li);
+  }
+  body.appendChild(ul);
+}
+
+// ---------------- Upload ----------------
+async function uploadText(name, content) {
+  setUploadErr(null);
+  setBtnLoading("#uploadBtn", "Indexing…");
+  try {
+    const res = await fetch("/api/upload/json", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name || undefined, content }),
+    });
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      throw new Error(j.detail || `Upload failed (${res.status})`);
+    }
+    $("#pasteName").value = "";
+    $("#pasteText").value = "";
+    await refreshDocs();
+  } catch (e) {
+    setUploadErr(e.message);
+  } finally {
+    setBtnDone("#uploadBtn", "Chunk + embed");
+  }
+}
+
+async function uploadFile(file) {
+  if (file.size > 200000) { setUploadErr(`File too large (${file.size} bytes). Max 200 KB.`); return; }
+  const text = await file.text();
+  await uploadText(file.name, text);
+}
+
+async function loadSamples() {
+  setUploadErr(null);
+  setBtnLoading("#loadSamplesBtn", "Loading…");
+  try {
+    await fetch("/api/sample", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    await refreshDocs();
+  } catch (e) {
+    setUploadErr(e.message);
+  } finally {
+    setBtnDone("#loadSamplesBtn", "Load samples");
+  }
+}
+
+async function deleteDoc(id) {
+  await fetch(`/api/documents/${id}`, { method: "DELETE" });
+  await refreshDocs();
+}
+
+async function clearAll() {
+  await fetch("/api/documents", { method: "DELETE" });
+  lastResult = null;
+  renderResult();
+  renderPipeline();
+  await refreshDocs();
+}
+
+function setUploadErr(msg) {
+  const box = $("#uploadErr");
+  box.innerHTML = msg ? `<div class="err-box">${escapeHtml(msg)}</div>` : "";
+}
+
+function setBtnLoading(sel, text) {
+  const b = $(sel);
+  if (!b) return;
+  b.disabled = true;
+  if (b.querySelector("span")) b.querySelector("span").textContent = text;
+  else b.textContent = text;
+}
+function setBtnDone(sel, text) {
+  const b = $(sel);
+  if (!b) return;
+  b.disabled = false;
+  if (b.querySelector("span")) b.querySelector("span").textContent = text;
+  else b.textContent = text;
+}
+
+// ---------------- Query ----------------
+async function runQuery(q) {
+  const question = (q || $("#questionInput").value).trim();
+  if (!question) return;
+  if (docs.length === 0) { setQueryErr("Upload at least one document (or load the sample corpus) first."); return; }
+  const topK = Math.max(1, Math.min(10, parseInt($("#topKInput").value, 10) || 5));
+  running = true;
+  setQueryErr(null);
+  lastResult = null;
+  activeSource = null;
+  $("#questionInput").value = question;
+  setBtnLoading("#askBtn", "");
+  const btnIcon = $("#askBtn").querySelector("svg");
+  if (btnIcon) btnIcon.outerHTML = '<span class="spin" id="askSpin"></span>';
+  renderResult();
+  renderPipeline();
+  try {
+    const res = await fetch("/api/query", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, topK }),
+    });
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({}));
+      throw new Error(j.detail || `Query failed (${res.status})`);
+    }
+    const json = await res.json();
+    const citedSet = new Set(json.citedSources);
+    json.sources = json.sources.map((s, i) => ({ ...s, number: i + 1, cited: citedSet.has(i + 1) }));
+    lastResult = json;
+  } catch (e) {
+    setQueryErr(e.message);
+  } finally {
+    running = false;
+    setBtnDone("#askBtn", "Ask");
+    const spin = $("#askSpin");
+    if (spin) spin.outerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 16-8-6 16-2-7-8-1z"/></svg>';
+    renderResult();
+    renderPipeline();
+  }
+}
+
+function setQueryErr(msg) {
+  const box = $("#queryErr");
+  box.innerHTML = msg ? `<div class="err-box">${escapeHtml(msg)}</div>` : "";
+}
+
+// ---------------- Markdown renderer ----------------
+function renderAnswer(md) {
+  let work = escapeHtml(md);
+  // code spans
+  const codes = [];
+  work = work.replace(/`([^`]+)`/g, (_, code) => {
+    codes.push(`<code>${code}</code>`);
+    return `\x00CODE${codes.length - 1}\x00`;
+  });
+  // citations [1] / [2,3]
+  work = work.replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, (_, nums) =>
+    nums.split(",").map(n => `<span class="cite-chip" data-cite="${n.trim()}">${n.trim()}</span>`).join("")
+  );
+  // headings
+  work = work.replace(/^### (.*)$/gm, "<h3>$1</h3>")
+             .replace(/^## (.*)$/gm, "<h2>$1</h2>")
+             .replace(/^# (.*)$/gm, "<h2>$1</h2>");
+  // bold
+  work = work.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  // bullet lists
+  work = work.replace(/(?:^|\n)((?:[-*] .*(?:\n|$))+)/g, (block) => {
+    const items = block.trim().split("\n").map(l => l.replace(/^[-*] /, "").trim()).map(l => `<li>${l}</li>`).join("");
+    return `\n<ul>${items}</ul>`;
+  });
+  // numbered lists
+  work = work.replace(/(?:^|\n)((?:\d+\. .*(?:\n|$))+)/g, (block) => {
+    const items = block.trim().split("\n").map(l => l.replace(/^\d+\. /, "").trim()).map(l => `<li>${l}</li>`).join("");
+    return `\n<ol>${items}</ol>`;
+  });
+  // paragraphs
+  const paras = work.split(/\n{2,}/).map(p => p.trim()).filter(Boolean).map(p => {
+    if (/^<(h2|h3|ul|ol)/.test(p)) return p;
+    return `<p>${p.replace(/\n/g, "<br>")}</p>`;
+  }).join("\n");
+  return paras.replace(/\x00CODE(\d+)\x00/g, (_, i) => codes[parseInt(i)]);
+}
+
+// ---------------- Result rendering ----------------
+function renderResult() {
+  const mount = $("#resultMount");
+  mount.innerHTML = "";
+  if (!lastResult) {
+    mount.appendChild(el("div", "card empty-state",
+      ICONS.brain +
+      `<h3 style="margin:8px 0 0;font-size:14px;font-weight:500;color:#d1d5db">Ask a question to run the full RAG pipeline</h3>` +
+      `<p>${docs.length === 0 ? "Your library is empty. Upload a document or load the sample corpus to get started." : "Type a question above or pick a suggested prompt. The pipeline will chunk, embed, retrieve, and generate an answer with citations."}</p>` +
+      (docs.length === 0 ? `<button class="btn btn-secondary btn-sm" id="emptyLoadSamples2" style="margin-top:8px">Load sample corpus (4 docs)</button>` : "")
+    ));
+    const b = mount.querySelector("#emptyLoadSamples2");
+    if (b) b.onclick = loadSamples;
+    return;
+  }
+
+  const r = lastResult;
+  const grid = el("div", "result-grid");
+
+  // Answer card
+  const ans = el("div", "card");
+  const citedCount = r.citedSources.length;
+  ans.innerHTML = `
+    <div class="result-head">
+      <div class="label">${ICONS.sparkles}<span>Answer</span>${citedCount > 0 ? `<span class="cite-badge">cites ${citedCount} source${citedCount === 1 ? "" : "s"}</span>` : ""}</div>
+      <button class="copy-ans" id="copyAnsBtn">Copy</button>
+    </div>
+    <div class="prose-answer" id="answerProse">${renderAnswer(r.answer)}</div>
+    <div class="result-meta">
+      <span>model: <code>${escapeHtml(r.model)}</code></span>
+      <span>·</span>
+      <span>top-k: <code>${r.topK}</code></span>
+      <span>·</span>
+      <span>total: <code>${r.timings.totalMs} ms</code></span>
+    </div>`;
+  grid.appendChild(ans);
+
+  // Sources card
+  const src = el("div", "card");
+  const sourcesHtml = r.sources.length === 0
+    ? '<p style="text-align:center;color:var(--muted-2);padding:24px 0">No sources returned.</p>'
+    : r.sources.map(s => sourceCardHtml(s)).join("");
+  src.innerHTML = `
+    <div class="result-head">
+      <div class="label">${ICONS.doc}<span>Retrieved sources</span></div>
+      <span style="font-size:10px;color:var(--muted-2)">${r.sources.length} chunks</span>
+    </div>
+    <div id="sourcesList">${sourcesHtml}</div>
+    <p style="margin-top:12px;font-size:10px;line-height:1.5;color:var(--muted-2)">Click a citation chip <span class="cite-chip" style="cursor:default">n</span> in the answer to highlight its source. Higher cosine scores mean the retriever is more confident the passage is relevant.</p>`;
+  grid.appendChild(src);
+
+  mount.appendChild(grid);
+
+  // Wire up source cards
+  mount.querySelectorAll(".source-btn").forEach(btn => {
+    btn.onclick = () => {
+      const card = btn.closest(".source-card");
+      card.classList.toggle("open");
+      const text = card.querySelector(".source-text");
+      text.classList.toggle("clamped");
+    };
+  });
+  mount.querySelectorAll(".copy-btn").forEach(btn => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const text = btn.dataset.text;
+      navigator.clipboard.writeText(text);
+      btn.innerHTML = ICONS.check + " Copied";
+      setTimeout(() => { btn.innerHTML = ICONS.copy + " Copy"; }, 1200);
+    };
+  });
+  // Copy answer
+  const copyAns = mount.querySelector("#copyAnsBtn");
+  if (copyAns) {
+    let copied = false;
+    copyAns.onclick = () => {
+      navigator.clipboard.writeText(r.answer);
+      copyAns.textContent = copied ? "Copy" : "Copied!";
+      copied = !copied;
+      if (copied) setTimeout(() => { copyAns.textContent = "Copy"; copied = false; }, 1200);
+    };
+  }
+
+  // Citation chip interactions
+  const prose = mount.querySelector("#answerProse");
+  if (prose) {
+    prose.addEventListener("mouseover", (e) => {
+      if (e.target.classList.contains("cite-chip")) {
+        hoverCite = parseInt(e.target.dataset.cite, 10);
+        highlightSources();
+      }
+    });
+    prose.addEventListener("mouseout", (e) => {
+      if (e.target.classList.contains("cite-chip")) {
+        hoverCite = null;
+        highlightSources();
+      }
+    });
+    prose.addEventListener("click", (e) => {
+      if (e.target.classList.contains("cite-chip")) {
+        const n = parseInt(e.target.dataset.cite, 10);
+        activeSource = activeSource === n ? null : n;
+        highlightSources();
+        const card = mount.querySelector(`[data-source-number="${n}"]`);
+        if (card) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
+  }
+}
+
+function sourceCardHtml(s) {
+  const pct = Math.max(0, Math.min(1, s.score)) * 100;
+  const col = scoreColor(s.score);
+  const citedCls = s.cited ? " cited" : "";
+  const textClamped = s.text.length > 160 ? "clamped" : "";
+  return `
+    <div class="source-card${citedCls}" data-source-number="${s.number}">
+      <button class="source-btn" type="button">
+        <span class="source-num">${s.number}</span>
+        <span class="source-body">
+          <span class="source-top">
+            <span class="source-name">${ICONS.quote}<span>${escapeHtml(s.docName)}</span><span class="chunk-num">· chunk #${s.chunkIndex + 1}</span></span>
+            <span class="source-right">
+              <span class="score-bar"><div style="width:${pct}%;background:${col}"></div></span>
+              <span class="score-text">${s.score.toFixed(3)}</span>
+              <span class="chev">${ICONS.chev}</span>
+            </span>
+          </span>
+          <span class="source-text ${textClamped}">${escapeHtml(s.text)}</span>
+          <span class="source-detail">
+            <span>chars ${s.start}–${s.end}</span>
+            <span class="mono">${escapeHtml(s.vectorPreview || "—")}</span>
+            <button class="copy-btn" data-text="${escapeHtml(s.text)}">${ICONS.copy} Copy</button>
+          </span>
+        </span>
+      </button>
+    </div>`;
+}
+
+function highlightSources() {
+  const mount = $("#resultMount");
+  if (!mount) return;
+  mount.querySelectorAll(".source-card").forEach(card => {
+    const n = parseInt(card.dataset.sourceNumber, 10);
+    card.classList.toggle("highlighted", n === hoverCite || n === activeSource);
+  });
+  mount.querySelectorAll(".cite-chip").forEach(chip => {
+    const n = parseInt(chip.dataset.cite, 10);
+    chip.classList.toggle("active", n === activeSource);
+  });
+}
+
+// ---------------- Pipeline rendering ----------------
+function renderPipeline() {
+  const mount = $("#pipelineMount");
+  if (!mount) return;
+  const state = running ? "running" : lastResult ? "done" : "static";
+  const t = lastResult ? lastResult.timings : null;
+
+  const steps = [
+    { key: "chunk", label: "Chunking", sub: "Sentence-aware, 600 chars + 120 overlap", icon: ICONS.layers, color: "#a78bfa" },
+    { key: "embed", label: "Embedding", sub: "TF-IDF + hashing trick, 256-dim", icon: ICONS.vector, color: "#60a5fa" },
+    { key: "retrieve", label: "Retrieval", sub: "Top-K cosine similarity", icon: ICONS.search, color: "#34d399" },
+    { key: "generate", label: "Generation", sub: "LLM grounded in context", icon: ICONS.brain, color: "#fbbf24" },
+  ];
+
+  const timingFor = (key) => {
+    if (!t) return null;
+    if (key === "retrieve") return t.retrievalMs;
+    if (key === "generate") return t.generationMs;
+    return null;
+  };
+
+  const extraFor = (key) => {
+    if (key === "chunk" && stats) return ` · ${stats.totalChunks} chunks indexed`;
+    if (key === "embed" && stats) return ` · ${stats.embeddingDim}d vectors`;
+    if (key === "retrieve" && state === "done" && lastResult) return ` · ${lastResult.sources.length}/${lastResult.topK} returned`;
+    return "";
+  };
+
+  let html = '<div class="pipeline">';
+  steps.forEach((s, i) => {
+    const active = state !== "static";
+    const ms = timingFor(s.key);
+    const dotStyle = active ? `color:${s.color};border-color:${s.color};background:${s.color}1a` : "";
+    const labelStyle = active ? `color:${s.color}` : "";
+    html += `
+      <div class="pipe-step${active ? " active" : ""}">
+        <span class="pipe-dot" style="${dotStyle}">${s.icon}</span>
+        <div class="pipe-label" style="${labelStyle}">${i + 1}. ${s.label}${state === "running" ? ' <span class="pulse-dot"></span>' : ""}${ms !== null && state !== "running" ? ` <span class="pipe-ms">${ms} ms</span>` : ""}</div>
+        <div class="pipe-sub">${s.sub}<span class="extra">${extraFor(s.key)}</span></div>
+      </div>`;
+  });
+  html += "</div>";
+  if (state === "done" && t && t.totalMs != null) {
+    html += `<div class="pipe-total">total round-trip: <b>${t.totalMs} ms</b></div>`;
+  }
+  mount.innerHTML = html;
+}
+
+// ---------------- Event wiring ----------------
+function wire() {
+  // Drop zone
+  const dz = $("#dropzone");
+  dz.onclick = () => $("#fileInput").click();
+  $("#fileInput").onchange = (e) => {
+    const f = e.target.files[0];
+    if (f) uploadFile(f);
+    e.target.value = "";
+  };
+  dz.ondragover = (e) => { e.preventDefault(); dz.classList.add("drag"); };
+  dz.ondragleave = () => dz.classList.remove("drag");
+  dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove("drag"); const f = e.dataTransfer.files[0]; if (f) uploadFile(f); };
+
+  // Upload button
+  $("#uploadBtn").onclick = () => uploadText($("#pasteName").value, $("#pasteText").value);
+  $("#loadSamplesBtn").onclick = loadSamples;
+  $("#clearAllBtn").onclick = clearAll;
+
+  // Query form
+  $("#queryForm").onsubmit = (e) => { e.preventDefault(); runQuery($("#questionInput").value); };
+
+  // Suggestions
+  const sug = $("#suggestions");
+  SAMPLE_QUESTIONS.forEach(q => {
+    const chip = el("button", "suggestion-chip", q);
+    chip.onclick = () => { $("#questionInput").value = q; runQuery(q); };
+    sug.appendChild(chip);
+  });
+
+  // Top-K input validation
+  $("#topKInput").onchange = (e) => {
+    let v = parseInt(e.target.value, 10) || 5;
+    v = Math.max(1, Math.min(10, v));
+    e.target.value = v;
+  };
+}
+
+// ---------------- Init ----------------
+wire();
+refreshDocs();
+renderResult();
+renderPipeline();
+</script>
+</body>
+</html>
